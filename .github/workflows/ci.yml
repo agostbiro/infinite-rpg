@@ -28,11 +28,12 @@ jobs:
   # Build and check the proofs in the sandbox (`make install`, so this is also the path a judge
   # runs), then check the main theorems with Comparator.
   # On main, this job starts from no build: main is checked from scratch. On a pull request, it
-  # can restore a build of that pull request, of its base branch (only if someone ran CI on that
-  # branch by hand), or of main. The README says how GitHub picks one.
-  # Only the Lean build and export run inside the sandbox. This workflow, scripts/ci/ and the Make
-  # recipes run on the runner. No compiled program of the project runs in this job. When the checks
-  # pass and no build has the exact key yet, the job saves its build.
+  # can restore a build of that pull request, of its base branch, or of main. The README says how
+  # GitHub picks one.
+  # Lake uses the sandbox for dependency resolution, the project build, the export and the kernel
+  # replay. This workflow, scripts/ci/ and the Make recipes run on the runner. No compiled program
+  # of the project runs in this job. After the checks pass, the job tries to save its build if the
+  # lookup did not return the exact key.
   proofs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
