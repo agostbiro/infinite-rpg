@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: Get outside reviews of a pull request from Codex and Fable, check each finding, apply the ones that hold, and repeat until a round has only P3 findings. Use when the user asks for a review or re-review by Codex or Fable, or to run the review loop.
+description: Get outside reviews of a pull request from Codex and Fable, check each finding, apply the ones that hold, and repeat until a Codex round has only P3 findings. Use when the user asks for a review or re-review by Codex or Fable, or to run the review loop.
 ---
 
 # Review loop
@@ -9,14 +9,11 @@ Each **round**: the reviewers write findings, you **check** each one against the
 
 ## Priorities
 
-Both reviewers rate each finding with the priorities of Codex's `review-agent` skill:
+The priorities come from Codex. Its `review-agent` skill rates each finding P0, P1, P2 or P3, with its own definitions (`~/.codex/skills/.system/review-agent/SKILL.md`). You never define, change or add a priority, and the prompts give Codex no rating rules. If you think a priority is wrong, say so in the report, and still treat the finding at Codex's priority.
 
-- **P0**: a release blocker or a critical failure.
-- **P1**: an urgent defect: a real bug, or a hole in the trust model that the docs do not state.
-- **P2**: an ordinary defect, such as a claim in a comment, the README or the description that is false.
-- **P3**: a low-impact issue, such as true wording that could be tighter.
+Codex reviews in every round, because it gives the priorities. Fable is a second reviewer when the user asks for it. Fable's findings have no priority: check and apply them like the others, and the next Codex round rates what is left.
 
-The pull request is done when a round has only P3 findings, or none. Until then, run the next round without asking the user.
+The pull request is done when a Codex round has only P3 findings, or none. Until then, run the next round without asking the user.
 
 ## The "For human review" section
 
@@ -26,13 +23,11 @@ Every pull request description has a "For human review" section. It lists what a
 - Each item is needed. Remove an item when the code, a test or CI now checks it, and merge items that say the same thing.
 - Each item is one or two sentences. Put the reason or the evidence in a link to the README or a log, not in the item.
 
-A false item, or a missing item, is P2. An item that is not needed, or that is longer than it must be, is P3.
-
 ## Before the first round
 
 1. Find the pull request, its base branch and its head commit (`gh pr view <n> --json baseRefName,headRefName,headRefOid,body`). The working tree must be clean and at the head.
 2. Collect the **owner decisions**: choices the user made in this conversation or wrote in the description, such as "pull requests keep the cache". Reviewers must not re-raise them, and you never re-open them.
-3. Pick the reviewers: the ones the user names (Codex, Fable, or both), else the ones of the last round. If neither is known, ask.
+3. Pick the reviewers: Codex always, and Fable too if the user asks for it, or if it reviewed the last round.
 4. If the description has no "For human review" section, write it now, and update the description on GitHub before the reviewers read it.
 
 Done when you have the pull request, the base, the head SHA, the owner decisions, the reviewers, and a "For human review" section in the description.
@@ -43,8 +38,8 @@ Done when you have the pull request, the base, the head SHA, the owner decisions
 2. **Run the reviewers in parallel, in the background.** Keep the checkout on the head branch until both reviewers finish: they read the working tree. To edit another branch meanwhile, use a separate `git worktree`.
    - Codex: pick the model whose description in `codex debug models` says it is the most capable, unless the user named one. Run `codex exec -m <model> -c model_reasoning_effort="high" -s read-only -o <scratchpad>/codex-review-<round>.md - < <prompt file>`. Use the effort the user names, if any. The prompt starts with `Use $review-agent`: the skill sets `allow_implicit_invocation: false`, so Codex uses it only when the prompt names it. (`/skills` is the menu of the interactive Codex; `codex exec` takes the `$name` form.) `codex review --base` does not accept custom instructions, so use `codex exec`. In the first lines of the run log, check that Codex read `review-agent/SKILL.md`. A round takes about 5 minutes.
    - Fable: an Agent call with `model: "fable"`, `subagent_type: "general-purpose"`, and the Fable prompt. Fable must not edit the checkout. For experiments, it uses its own `git worktree` in its scratch directory, and it never runs two `lake` processes in one checkout.
-3. **Check every finding.** Open the file and line, the log, or the document that the finding cites, and confirm the claim yourself. A finding that you cannot confirm is not applied; say so in the report. Keep the reviewer's priority, or change it and say why. Note the effect of each fix on CI time: faster, same, or slower.
-4. **Decide.** Apply every confirmed finding, P3 too, except:
+3. **Check every finding.** Open the file and line, the log, or the document that the finding cites, and confirm the claim yourself. A finding that you cannot confirm is not applied; say so in the report. Keep Codex's priority. Note the effect of each fix on CI time: faster, same, or slower.
+4. **Decide.** Apply every confirmed finding, P3 too, and every confirmed Fable finding, except:
    - a finding that makes CI slower: ask the user first, with the measured or estimated cost;
    - a finding that changes `Comparator/Statements.lean`, `comparator.json`, or a definition that a statement uses: ask the user first, because people own the spec (CLAUDE.md);
    - a finding that re-opens an owner decision: decline it, and say so in the report.
@@ -61,9 +56,9 @@ Done when every finding of the round is applied, declined with a reason, or wait
 
 ## Stop
 
-Stop when a round has no confirmed P0, P1 or P2 finding. There is no fixed number of rounds. Ask the user, and wait, when a finding comes back after two fixes, or when the fix for a finding is one that the rules above give to the user. Then report what is left. Each round's report gives:
+Stop when a Codex round has no confirmed P0, P1 or P2 finding. There is no fixed number of rounds. Ask the user, and wait, when a finding comes back after two fixes, or when the fix for a finding is one that the rules above give to the user. Then report what is left. Each round's report gives:
 
-- the verdict of each reviewer, and its count of P0, P1, P2 and P3 findings;
+- the verdict of each reviewer, and Codex's count of P0, P1, P2 and P3 findings;
 - the findings applied, grouped by what they changed;
 - the findings declined or not confirmed, and why;
 - the questions for the user (CI slower, or the spec);
