@@ -86,7 +86,8 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # the warning "declaration uses `sorry`", and Lake prints it again for a module that it does not
 # build again. So `make check` also fails when the output of `lake check` has that warning.
 # The log and the exit status go to a temporary folder outside `.lake`, which the sandbox can
-# write to. If the log or the status cannot be written or read, `make check` fails.
+# write to. `make check` fails if that folder is inside `.lake` (for example through TMPDIR), or if
+# the log or the status cannot be written or read.
 # There is no plain `lake build` here. Lean code can run programs while it builds, and only
 # `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's
 # code outside the sandbox, and `lake check` would then reuse what that build wrote. `lake check`
@@ -98,12 +99,19 @@ check:
 	@echo lake check; \
 	tmp=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
+	here=$$(pwd -P) && there=$$(cd "$$tmp" && pwd -P) || exit 1; \
+	case "$$there/" in "$$here/.lake/"*) \
+	  echo "error: the temporary folder $$there is inside .lake; set TMPDIR to a folder outside it"; exit 1;; esac; \
 	( lake check 2>&1; echo $$? > "$$tmp/status" ) | tee "$$tmp/log" || { \
 	  echo "error: could not write the log of lake check"; exit 1; }; \
 	status=$$(cat "$$tmp/status") || { echo "error: could not read the exit status of lake check"; exit 1; }; \
 	case "$$status" in ''|*[!0-9]*) echo "error: no exit status from lake check"; exit 1;; esac; \
-	if grep -q 'declaration uses .sorry.' "$$tmp/log"; then \
-	  echo "error: a declaration uses sorry (see the warning above)"; exit 1; fi; \
+	grep -q 'declaration uses .sorry.' "$$tmp/log"; found=$$?; \
+	case $$found in \
+	  0) echo "error: a declaration uses sorry (see the warning above)"; exit 1;; \
+	  1) ;; \
+	  *) echo "error: could not read the log of lake check"; exit 1;; \
+	esac; \
 	exit $$status
 
 # People own the rules files of each Adventure. A DM may not change them.
