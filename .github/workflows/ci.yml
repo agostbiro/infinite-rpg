@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 # A new push to a pull request stops the older run of that pull request. Each run on main has a
-# group of its own, so GitHub never stops it: each commit on main gets its check from scratch.
+# group of its own, so GitHub does not cancel it when the next commit comes. Each commit on main
+# gets its check from scratch.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -23,7 +24,8 @@ jobs:
   # Build and check every proof in the sandbox (`make install`, so this is also the path a judge
   # runs), then check the main theorems with Comparator.
   # On main, this job starts from no build: main is checked from scratch. On a pull request, it
-  # starts from the last build of that pull request, else from the last build of main.
+  # starts from the last build of that pull request, else of its base branch (only if someone ran
+  # CI on that branch by hand), else of main.
   # It saves its build only after the sandboxed checks, before any program of the project runs.
   proofs:
     runs-on: ubuntu-24.04
@@ -48,6 +50,7 @@ jobs:
           elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
             echo "No earlier commit to compare the spec with." >> "$GITHUB_STEP_SUMMARY"
             exit 0
+          # This fetch has no credentials. It works only while the repository is public.
           elif git fetch --quiet --depth=1 origin "$BEFORE"; then
             base=$BEFORE
           else
@@ -85,7 +88,7 @@ jobs:
 
       # On a pull request, restore a build. Elsewhere, only look up the key, so that the check starts
       # from no build and the save step knows if the key is already taken.
-      - name: Restore the build of this pull request, or of main
+      - name: Restore the build of this pull request, of its base branch, or of main
         id: restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

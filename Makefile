@@ -174,6 +174,6 @@ tests: build
 	python3 tests/live_change_applied.py
 
 # Everything that CI checks (.github/workflows/ci.yml), one target after the other. CI runs the
-# same targets in four parallel jobs. CI also builds its own `bwrap`; `make ci` uses the `bwrap` on
+# same targets in four parallel jobs. CI also builds its own `bwrap`. `make ci` uses the `bwrap` on
 # PATH, or the one that COMPARATOR_BWRAP names.
 ci: install comparator canary tests agree
