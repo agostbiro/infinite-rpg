@@ -123,8 +123,8 @@ jobs:
 
       # On a pull request, restore a build. On a push to main and on a run by hand, only look up the
       # key, so that the check starts from no build and the save step knows if the key is already
-      # taken. A run by hand thus gives a clean check of the branch that it runs on. GitHub can run
-      # it only on a branch that has this workflow.
+      # taken. A run by hand thus gives a clean check of the branch or tag that it runs on. That
+      # branch or tag must have this workflow.
       - name: Restore the build of this pull request, of its base branch, or of main
         id: restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
