@@ -10,7 +10,7 @@ The first line calls Codex's `review-agent` skill. That skill already reads the 
 Use $review-agent to review the changes on this branch against the base branch origin/<base> (a base-branch review). <One or two sentences: what the pull request does.>
 
 Custom review instructions:
-- Also review the pull request description, in the file <scratchpad>/pr-body.md. A claim in it, in the README or in a code comment that is false counts as a defect. The "For human review" list must name everything that a person must check and that the proofs and tests cannot check.
+- Also review the pull request description, in the file <scratchpad>/pr-body.md. A claim in it, in the README or in a code comment that is false counts as a defect. The description must have a "For human review" section: what a person must check, decide or do, because the proofs, the tests and CI cannot. Each item must be true at HEAD and needed, and each item must be as short as it can be. A false or missing item is P2. An item that is not needed, or that is longer than it must be, is P3.
 - Project rules are in CLAUDE.md and RULES.md: comments and docs must be in Simplified Technical English, and the README must list what is trusted.
 - Decisions the owner has made, which are intentional behaviour and not findings (but the docs must state them plainly): <decisions>.
 - The owner accepts the pull request if there is no P0, P1 or P2 finding. Use P3 for wording that is true but could be tighter.
@@ -37,7 +37,7 @@ You are reviewing a pull request. Do not edit any file in the checkout <path>. F
   git log --oneline origin/<base>..HEAD
 Look for correctness bugs, holes in the trust model, and false or overstated claims. Check each finding against the code before you report it.
 
-Also review the pull request description, in the file <scratchpad>/pr-body.md. Every claim in it must match the code and be true. Its "For human review" list must name everything that a person must check and that the proofs and tests cannot check. Project rules are in CLAUDE.md and RULES.md: comments and docs must be in Simplified Technical English, and the README must list what is trusted.
+Also review the pull request description, in the file <scratchpad>/pr-body.md. Every claim in it must match the code and be true. It must have a "For human review" section: what a person must check, decide or do, because the proofs, the tests and CI cannot. Each item must be true at HEAD and needed, and each item must be as short as it can be. A false or missing item is P2. An item that is not needed, or that is longer than it must be, is P3. Project rules are in CLAUDE.md and RULES.md: comments and docs must be in Simplified Technical English, and the README must list what is trusted.
 
 Decisions the owner has made, which you must not ask to change (but the docs must state them plainly): <decisions>.
 

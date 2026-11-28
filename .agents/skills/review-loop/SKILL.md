@@ -18,13 +18,24 @@ Both reviewers rate each finding with the priorities of Codex's `review-agent` s
 
 The pull request is done when a round has no confirmed P0, P1 or P2 finding.
 
+## The "For human review" section
+
+Every pull request description has a "For human review" section. It lists what a person must check, decide or do, because the proofs, the tests and CI cannot: for example a change to the spec, a trust assumption, a path that has never run, or a setting to change after the merge. Make it **accurate** first, and then **short**:
+
+- Each item is true at the head commit, and it names the file, line or command that the person needs.
+- Each item is needed. Remove an item when the code, a test or CI now checks it, and merge items that say the same thing.
+- Each item is one or two sentences. Put the reason or the evidence in a link to the README or a log, not in the item.
+
+A false item, or a missing item, is P2. An item that is not needed, or that is longer than it must be, is P3.
+
 ## Before the first round
 
 1. Find the pull request, its base branch and its head commit (`gh pr view <n> --json baseRefName,headRefName,headRefOid,body`). The working tree must be clean and at the head.
 2. Collect the **owner decisions**: choices the user made in this conversation or wrote in the description, such as "pull requests keep the cache". Reviewers must not re-raise them, and you never re-open them.
 3. Pick the reviewers: the ones the user names (Codex, Fable, or both), else the ones of the last round. If neither is known, ask.
+4. If the description has no "For human review" section, write it now, and update the description on GitHub before the reviewers read it.
 
-Done when you have the pull request, the base, the head SHA, the owner decisions, and the reviewers.
+Done when you have the pull request, the base, the head SHA, the owner decisions, the reviewers, and a "For human review" section in the description.
 
 ## A round
 
@@ -43,7 +54,7 @@ Done when you have the pull request, the base, the head SHA, the owner decisions
    - A shell script inside a GitHub Actions workflow: parse the file with Python's `yaml`, take out the step's `run:` text, and run it with the inputs of each path (for example push, pull request, empty `before`, and a SHA that cannot be fetched).
    - Comments and docs only: `make -n` on the targets that the change touches.
 7. **Commit and push.** The commit message lists the findings that the commit answers. Push only to the branch of this pull request. A fix that belongs in another pull request goes there only after the user says yes.
-8. **Update the description.** Pin every line link to the new commit SHA (`blob/<sha>/<file>#L<n>`), because branch links drift when lines move. Update the evidence, and the "For human review" list. Label each measurement, and each local test, with its commit.
+8. **Update the description.** Pin every line link to the new commit SHA (`blob/<sha>/<file>#L<n>`), because branch links drift when lines move. Update the evidence, and label each measurement, and each local test, with its commit. Then read the "For human review" section again, item by item, against the rules above: correct each item that the round made false, add each item that the round made necessary, and remove each item that the round made unnecessary.
 9. **Read CI once** for the new head. If the pull request has no CI run, because its base has no workflow, say so. If CI is still running, say so and end the turn. The app does not wake you on CI results for an unbound pull request, so the user asks for the status. Never poll.
 
 Done when every finding of the round is applied, declined with a reason, or waiting for the user, and the new head is pushed.
