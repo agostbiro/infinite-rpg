@@ -19,31 +19,32 @@ ELAN_VERSION = v4.4.0
 ELAN_SHA256_x86_64 = 0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
 ELAN_SHA256_aarch64 = 45cde3006f82f98804c94cf2ca4949d117060a5f3cc8afa62f523759947ee21f
 
-# Install the Lean toolchain named in lean-toolchain, then check every proof and build the game.
+# Install the Lean toolchain named in lean-toolchain, then check the proofs and build the game.
 install: toolchain
 	$(MAKE) check
 
 # Install elan, if it is not installed, and the Lean toolchain named in lean-toolchain.
-# On Linux, this downloads the elan release $(ELAN_VERSION) and checks its SHA-256. On other
-# systems, it runs the installer script of that release, which downloads the latest elan.
+# On Linux x86-64 and AArch64, this downloads the elan release $(ELAN_VERSION) and checks its
+# SHA-256. On other systems, it runs the installer script of that release, which downloads the
+# latest elan. An elan that is already installed is used as it is, at any version.
 toolchain:
 	@if ! command -v elan >/dev/null; then \
-	  tmp=$$(mktemp -d); \
+	  tmp=$$(mktemp -d) || exit 1; \
 	  case "$$(uname -s)-$$(uname -m)" in \
 	    Linux-x86_64) arch=x86_64; sum=$(ELAN_SHA256_x86_64);; \
 	    Linux-aarch64) arch=aarch64; sum=$(ELAN_SHA256_aarch64);; \
 	    *) arch=;; \
 	  esac; \
 	  if [ -n "$$arch" ]; then \
-	    curl -sSfL -o $$tmp/elan.tar.gz https://github.com/leanprover/elan/releases/download/$(ELAN_VERSION)/elan-$$arch-unknown-linux-gnu.tar.gz && \
+	    curl -sSfL -o "$$tmp/elan.tar.gz" https://github.com/leanprover/elan/releases/download/$(ELAN_VERSION)/elan-$$arch-unknown-linux-gnu.tar.gz && \
 	    echo "$$sum  $$tmp/elan.tar.gz" | sha256sum --check --quiet && \
-	    tar -xzf $$tmp/elan.tar.gz -C $$tmp && \
-	    $$tmp/elan-init -y --default-toolchain none; \
+	    tar -xzf "$$tmp/elan.tar.gz" -C "$$tmp" && \
+	    "$$tmp/elan-init" -y --default-toolchain none; \
 	  else \
-	    curl -sSfL -o $$tmp/elan-init.sh https://raw.githubusercontent.com/leanprover/elan/$(ELAN_VERSION)/elan-init.sh && \
-	    sh $$tmp/elan-init.sh -y --default-toolchain none; \
+	    curl -sSfL -o "$$tmp/elan-init.sh" https://raw.githubusercontent.com/leanprover/elan/$(ELAN_VERSION)/elan-init.sh && \
+	    sh "$$tmp/elan-init.sh" -y --default-toolchain none; \
 	  fi; \
-	  status=$$?; rm -rf $$tmp; [ $$status -eq 0 ] || exit $$status; \
+	  status=$$?; rm -rf -- "$$tmp"; [ $$status -eq 0 ] || exit $$status; \
 	fi
 	elan toolchain install $$(cat lean-toolchain)
 
@@ -72,20 +73,20 @@ build:
 # `@[` and `attribute [` catch every attribute, such as `@[implemented_by]`.
 FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|macro_rules|syntax|elab|set_option)\b|@\[|attribute *\[
 
-# Fail if a DM file uses a forbidden word or changes the rules. Then build in the sandbox, and
-# replay every proof through the Lean kernel (`lake check`). The replay fails on `sorry` and on new
-# axioms. The source checks come first because they are fast, and the replay takes more than a
-# minute.
-# `lake check` comes before `lake build`. Lean code can run programs while it builds, and only
-# `lake check` builds inside the sandbox. A plain build first would run the project's code outside
-# the sandbox, and `lake check` would then reuse what that build wrote. After `lake check`,
-# `lake build` has nothing left to build.
+# Fail if a DM file uses a forbidden word or changes the rules. Then `lake check` builds the
+# default targets (the `Rpg` library and the `rpg` game) in the sandbox, and replays each of their
+# declarations through the Lean kernel. The replay fails if a declaration uses `sorry` or an axiom
+# other than `propext`, `Quot.sound` and `Classical.choice`. The source checks come first because
+# they are fast, and the replay takes more than a minute.
+# There is no plain `lake build` here. Lean code can run programs while it builds, and only
+# `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's
+# code outside the sandbox, and `lake check` would then reuse what that build wrote. `lake check`
+# also builds the game, so `make run` has nothing left to build.
 check:
 	@if grep -rnE '$(FORBIDDEN)' Rpg/Adventures; then \
 	  echo "error: a forbidden word is used above"; exit 1; fi
 	@$(MAKE) --no-print-directory check-rules
 	lake check
-	lake build
 
 # People own the rules files of each Adventure. A DM may not change them.
 # During play, the DM can propose a live change: equipment, combat effects, and new or replaced
@@ -164,14 +165,17 @@ canary:
 	  exit 1; \
 	fi
 
-# The fast tests: the combat check, the exit laws against the old solver, the cheating Adventures,
-# the balance check, the live-change regressions, the 3D page, and two server tests with recorded
-# replies. They take about a minute after the build.
+# The fast tests: the combat check, the exit laws against the old solver, the cheating Adventures
+# (a demo that prints the errors; the proofs that the spec rejects them are in
+# Rpg/Adventures/*/NegativeExamples.lean, which `lake check` checks), the balance check, the
+# live-change regressions, the 3D page, two server tests with recorded replies, and the tests of
+# the add-mechanic check script. They take about a minute after the build.
 tests: build
 	$(MAKE) --no-print-directory certify compare-exit-laws cheats validate test-spatial
 	lake exe change-check
 	python3 tests/live_change_unsatisfiable.py
 	python3 tests/live_change_applied.py
+	python3 .agents/skills/add-mechanic/scripts/test_check.py
 
 # Everything that CI checks (.github/workflows/ci.yml), one target after the other. CI runs the
 # same targets in four parallel jobs. CI also builds its own `bwrap`. `make ci` uses the `bwrap` on
