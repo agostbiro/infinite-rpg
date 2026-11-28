@@ -1,42 +1,56 @@
 # Reviewer brief
 
-Fill in the parts in angle brackets. Keep the section about owner decisions, also when it is empty.
+Fill in the parts in angle brackets. Keep the line about owner decisions, also when it has no decisions.
 
-## First round
+## Codex
+
+The first line calls Codex's `review-agent` skill. That skill already reads the diff from the merge base, checks each finding against the code, and rates it P0 to P3. The custom instructions add what the skill does not cover.
 
 ```text
-You are reviewing a pull request. Do not edit any file; only read and run read-only commands.
+Use $review-agent to review the changes on this branch against the base branch origin/<base> (a base-branch review). <One or two sentences: what the pull request does.>
 
-<One or two sentences: what the pull request does.> The branch in this checkout is the head. See the changes with:
-  git diff origin/<base>...HEAD
+Custom review instructions:
+- Also review the pull request description, in the file <scratchpad>/pr-body.md. A claim in it, in the README or in a code comment that is false counts as a defect. The "For human review" list must name everything that a person must check and that the proofs and tests cannot check.
+- Project rules are in CLAUDE.md and RULES.md: comments and docs must be in Simplified Technical English, and the README must list what is trusted.
+- Decisions the owner has made, which are intentional behaviour and not findings (but the docs must state them plainly): <decisions>.
+- The owner accepts the pull request if there is no P0, P1 or P2 finding. Use P3 for wording that is true but could be tighter.
+- For each finding, also say whether its fix makes CI wall time faster, the same, or slower.
+
+Facts you may need: <CI runs with their commit, time and result; which paths have never run; local tests with their commit>. Do not run `lake` builds: a full build takes many minutes.
+```
+
+For a re-review, add this item to the custom instructions:
+
+```text
+- Your earlier reviews of this branch are in <paths, oldest first>. The newest commit (git show HEAD) answers the last one. Report a finding again only if it is still a defect at HEAD.
+```
+
+## Fable
+
+Fable has no `review-agent` skill, so its prompt says the method and the priorities in full.
+
+```text
+You are reviewing a pull request. Do not edit any file in the checkout <path>. For experiments, use your own `git worktree` in your scratch directory, and never run two `lake` processes in one checkout.
+
+<One or two sentences: what the pull request does.> See the changes with:
+  git diff $(git merge-base HEAD origin/<base>)
   git log --oneline origin/<base>..HEAD
-Review the changes for correctness bugs, holes in the trust model, and false or overstated claims.
+Look for correctness bugs, holes in the trust model, and false or overstated claims. Check each finding against the code before you report it.
 
 Also review the pull request description, in the file <scratchpad>/pr-body.md. Every claim in it must match the code and be true. Its "For human review" list must name everything that a person must check and that the proofs and tests cannot check. Project rules are in CLAUDE.md and RULES.md: comments and docs must be in Simplified Technical English, and the README must list what is trusted.
 
-Decisions the owner has made, which you must not ask to change (but the docs must state them plainly):
-- <decision>
+Decisions the owner has made, which you must not ask to change (but the docs must state them plainly): <decisions>.
 
-Only report a finding as must-fix if it is a real bug, a real hole in the trust model, or a claim that is false. Put wording that is true but could be tighter under nice-to-have.
+Rate each finding:
+- P0: a release blocker or a critical failure.
+- P1: a real bug, or a hole in the trust model that the docs do not state.
+- P2: an ordinary defect, such as a claim that is false.
+- P3: a low-impact issue, such as true wording that could be tighter.
+The owner accepts the pull request if there is no P0, P1 or P2 finding.
 
-Facts you may need: <CI runs with their commit, time and result; which paths have never run; local tests at the head>. Do not run `lake` builds: a full build takes many minutes.
+Facts you may need: <the same facts as for Codex>.
 
-Report: a verdict at the top (APPROVE, APPROVE WITH CHANGES, or REJECT), then the findings, most important first. For each finding give: severity (must-fix or nice-to-have), file:line, the problem, the evidence, the concrete fix, and whether the fix makes CI wall time faster, the same, or slower.
+Report (under about 800 words): a verdict at the top (APPROVE, APPROVE WITH CHANGES, or REJECT) and the count of P0, P1, P2 and P3 findings. Then the findings, P0 first. For each: priority, file:line, the problem, the evidence, the concrete fix, and whether the fix makes CI wall time faster, the same, or slower.
 ```
 
-## Re-review
-
-Use the first-round text, with these changes:
-
-- Replace the first line with: `You are re-reviewing a pull request. Do not edit any file; only read and run read-only commands.`
-- After the `git log` line, add: `The newest commit (git show HEAD) answers your earlier review. Your earlier reviews are in <paths, oldest first>.`
-- Replace the task with three tasks:
-
-```text
-Do three things:
-1. For each finding of your last review, say whether the newest commit and the description fix it: FIXED, PARTLY FIXED, or NOT FIXED, with evidence.
-2. Look for new problems that the newest commit brought in: correctness bugs, holes in the trust model, and false or overstated claims in the code comments, the README and the description.
-3. Check that every claim in the description matches the code and the CI logs.
-```
-
-- In the report line, add the status of each earlier finding before the new findings.
+For a re-review, add: `Your earlier reviews are in <paths, oldest first>. The newest commit answers the last one. For each of its findings, say FIXED, PARTLY FIXED or NOT FIXED, with evidence, before the new findings.`
