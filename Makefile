@@ -85,6 +85,8 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # Lean does not export an `example`, so the replay cannot see a `sorry` in one. Lean only prints
 # the warning "declaration uses `sorry`", and Lake prints it again for a module that it does not
 # build again. So `make check` also fails when the output of `lake check` has that warning.
+# The log and the exit status go to a temporary folder outside `.lake`, which the sandbox can
+# write to. If the log or the status cannot be written or read, `make check` fails.
 # There is no plain `lake build` here. Lean code can run programs while it builds, and only
 # `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's
 # code outside the sandbox, and `lake check` would then reuse what that build wrote. `lake check`
@@ -93,10 +95,14 @@ check:
 	@if grep -rnE '$(FORBIDDEN)' Rpg/Adventures; then \
 	  echo "error: a forbidden word is used above"; exit 1; fi
 	@$(MAKE) --no-print-directory check-rules
-	@echo lake check; mkdir -p .lake; \
-	( lake check 2>&1; echo $$? > .lake/check.status ) | tee .lake/check.log; \
-	status=$$(cat .lake/check.status); \
-	if grep -q 'declaration uses .sorry.' .lake/check.log; then \
+	@echo lake check; \
+	tmp=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
+	( lake check 2>&1; echo $$? > "$$tmp/status" ) | tee "$$tmp/log" || { \
+	  echo "error: could not write the log of lake check"; exit 1; }; \
+	status=$$(cat "$$tmp/status") || { echo "error: could not read the exit status of lake check"; exit 1; }; \
+	case "$$status" in ''|*[!0-9]*) echo "error: no exit status from lake check"; exit 1;; esac; \
+	if grep -q 'declaration uses .sorry.' "$$tmp/log"; then \
 	  echo "error: a declaration uses sorry (see the warning above)"; exit 1; fi; \
 	exit $$status
 
