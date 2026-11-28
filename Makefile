@@ -4,6 +4,10 @@
 # not run in one checkout at the same time. This line cannot stop two separate runs of make.
 .NOTPARALLEL:
 
+# With CDPATH set, `cd` prints the folder, and the recipes that read the output of `cd` would read
+# that path too. So the recipes run with no CDPATH.
+unexport CDPATH
+
 # The port of the game server: make run PORT=9000
 PORT ?= 8080
 # The IPv4 address the game server listens on. The default lets only this machine connect.
@@ -107,7 +111,7 @@ check:
 	  echo "error: could not write the log of lake check"; exit 1; }; \
 	status=$$(cat "$$tmp/status") || { echo "error: could not read the exit status of lake check"; exit 1; }; \
 	case "$$status" in ''|*[!0-9]*) echo "error: no exit status from lake check"; exit 1;; esac; \
-	grep -qE 'warning: .*declaration uses `sorry`' "$$tmp/log"; found=$$?; \
+	grep -qE '^warning: .+:[0-9]+:[0-9]+: declaration uses `sorry`$$' "$$tmp/log"; found=$$?; \
 	case $$found in \
 	  0) echo "error: a declaration uses sorry (see the warning above)"; exit 1;; \
 	  1) ;; \
