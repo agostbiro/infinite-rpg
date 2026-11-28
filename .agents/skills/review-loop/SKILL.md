@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: Get outside reviews of a pull request from Codex and Fable, check each finding, apply the ones that hold, and repeat until a round has no P0, P1 or P2 finding. Use when the user asks for a review or re-review by Codex or Fable, or to run the review loop.
+description: Get outside reviews of a pull request from Codex and Fable, check each finding, apply the ones that hold, and repeat until a round has only P3 findings. Use when the user asks for a review or re-review by Codex or Fable, or to run the review loop.
 ---
 
 # Review loop
@@ -16,7 +16,7 @@ Both reviewers rate each finding with the priorities of Codex's `review-agent` s
 - **P2**: an ordinary defect, such as a claim in a comment, the README or the description that is false.
 - **P3**: a low-impact issue, such as true wording that could be tighter.
 
-The pull request is done when a round has no confirmed P0, P1 or P2 finding.
+The pull request is done when a round has only P3 findings, or none. Until then, run the next round without asking the user.
 
 ## The "For human review" section
 
@@ -61,7 +61,7 @@ Done when every finding of the round is applied, declined with a reason, or wait
 
 ## Stop
 
-Stop when a round has no confirmed P0, P1 or P2 finding, or after three rounds, unless the user asks for more. Then report what is left. Each round's report gives:
+Stop when a round has no confirmed P0, P1 or P2 finding. There is no fixed number of rounds. Ask the user, and wait, when a finding comes back after two fixes, or when the fix for a finding is one that the rules above give to the user. Then report what is left. Each round's report gives:
 
 - the verdict of each reviewer, and its count of P0, P1, P2 and P3 findings;
 - the findings applied, grouped by what they changed;
