@@ -28,11 +28,11 @@ jobs:
   # Build and check the proofs in the sandbox (`make install`, so this is also the path a judge
   # runs), then check the main theorems with Comparator.
   # On main, this job starts from no build: main is checked from scratch. On a pull request, it
-  # starts from the last build of that pull request, else of its base branch (only if someone ran
-  # CI on that branch by hand), else of main.
-  # It saves its build right after `lake check` and `lake comparator`. In this job, the project's
-  # code runs only inside the sandbox before the save: Lean code such as `#guard` runs while the
-  # project builds, and no compiled program of the project runs.
+  # can restore a build of that pull request, of its base branch (only if someone ran CI on that
+  # branch by hand), or of main. The README says how GitHub picks one.
+  # Only the Lean build and export run inside the sandbox. This workflow, scripts/ci/ and the Make
+  # recipes run on the runner. No compiled program of the project runs in this job. When the checks
+  # pass and no build has the exact key yet, the job saves its build.
   proofs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -75,7 +75,9 @@ jobs:
           {
             echo "## Changes to \`Comparator/Statements.lean\` and \`comparator.json\`"
             echo
-            echo "Compared with $baseline. The checked commit is $SHA. All the changes between the two commits: $link"
+            echo "Compared with $baseline. The checked commit is $SHA. Compare these commits on GitHub: $link"
+            echo
+            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git diff $base $SHA -- $files\`"
             echo
             echo "This summary lists only these two files. A change to a definition that a statement uses can change what the statement means. Such a change does not show here."
             echo
@@ -89,7 +91,7 @@ jobs:
               printf '%s\n' "$diff" | head -c 200000 | sed 's/^/    /'
               if [ "$size" -gt 200000 ]; then
                 echo
-                echo "The diff is longer than 200 kB, so it stops here. The link above shows all of it."
+                echo "The diff is longer than 200 kB, so it stops here. Use the git diff command above to see all of it."
               fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"

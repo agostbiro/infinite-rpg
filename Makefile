@@ -77,8 +77,8 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # default targets (the `Rpg` library and the `rpg` game) in the sandbox, and replays the
 # declarations that they export through the Lean kernel. The replay fails if a declaration uses
 # `sorry` or an axiom other than `propext`, `Quot.sound` and `Classical.choice`. An `example` or a
-# `#guard` runs only while its module builds, so a module that is already built does not run it
-# again. The source checks come first because
+# `#guard` runs when Lake builds its module. Lake builds a module again when the module or one of
+# its imports changes. The source checks come first because
 # they are fast, and the replay takes more than a minute.
 # There is no plain `lake build` here. Lean code can run programs while it builds, and only
 # `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's

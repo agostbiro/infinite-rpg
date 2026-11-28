@@ -6,8 +6,9 @@
 #
 # `lake check` and `lake comparator` build the project inside a bubblewrap (bwrap) sandbox. This
 # script builds bwrap 0.12.0 from the upstream release, checks its SHA-256, installs it in the
-# given folder, and prints the path of the binary. The distribution's bwrap is older (0.9.0 on
-# Ubuntu 24.04) and does not have the fix for advisory GHSA-pxhw-h44j-8pfx.
+# given folder, and prints the path of the binary. CI does not use the distribution's bwrap (0.9.0
+# on Ubuntu 24.04). It uses the upstream release that has the fix for advisory
+# GHSA-pxhw-h44j-8pfx, at a fixed version.
 #
 # Ubuntu 24.04 lets only some programs use unprivileged user namespaces
 # (kernel.apparmor_restrict_unprivileged_userns=1). On such a kernel, the script loads an AppArmor
