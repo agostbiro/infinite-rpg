@@ -1,7 +1,7 @@
 # CI: check every proof in the sandbox, check the main theorems with Comparator, and run the fast
-# tests. Four jobs run in parallel; the `ci` job passes only if all four pass. `make ci` runs the
-# same steps on your machine. The README section "Continuous integration" says what a green run
-# shows, and what it does not show.
+# tests. Four jobs run in parallel. The `ci` job passes only if all four pass. `make ci` runs the
+# same make targets on your machine. The README section "Continuous integration" says what a green
+# run shows, and what it does not show.
 name: CI
 
 on:
@@ -13,10 +13,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request stops the older run of that pull request. Runs on main always finish,
-# so that each one saves its build for the pull requests.
+# A new push to a pull request stops the older run of that pull request. Each run on main has a
+# group of its own, so GitHub never stops it: each commit on main gets its check from scratch.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -42,13 +42,17 @@ jobs:
         run: |
           files="Comparator/Statements.lean comparator.json"
           if [ "$EVENT" = pull_request ]; then
+            # The base of the pull request. For a pull request on top of another one, this is the
+            # other branch, not main.
             base=HEAD^1
-          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
-              && git fetch --quiet --depth=1 origin "$BEFORE"; then
-            base=$BEFORE
-          else
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
             echo "No earlier commit to compare the spec with." >> "$GITHUB_STEP_SUMMARY"
             exit 0
+          elif git fetch --quiet --depth=1 origin "$BEFORE"; then
+            base=$BEFORE
+          else
+            echo "::error title=No spec summary::Could not fetch $BEFORE, so the changes to the spec are not listed."
+            exit 1
           fi
           diff=$(git diff "$base" HEAD -- $files)
           if [ -z "$diff" ]; then
@@ -58,11 +62,11 @@ jobs:
             {
               echo "## The spec changed"
               echo
-              echo "A person must review these changes. The proofs show only that the code meets the statements; they do not show that the statements say the right thing."
+              echo "A person must review these changes. The proofs show only that the code meets the statements. They do not show that the statements say the right thing."
               echo
-              echo '```diff'
+              echo '````diff'
               echo "$diff"
-              echo '```'
+              echo '````'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 

@@ -1,5 +1,9 @@
 .PHONY: install toolchain run run-fake build check check-rules cheats validate certify compare-exit-laws comparator agree test-spatial test-browser canary tests ci
 
+# Run the targets one at a time, also with `make -j`. Two `lake` processes must not run in one
+# checkout at the same time.
+.NOTPARALLEL:
+
 # The port of the game server: make run PORT=9000
 PORT ?= 8080
 # The IPv4 address the game server listens on. The default lets only this machine connect.
@@ -24,21 +28,22 @@ install: toolchain
 # systems, it runs the installer script of that release, which downloads the latest elan.
 toolchain:
 	@if ! command -v elan >/dev/null; then \
+	  tmp=$$(mktemp -d); \
 	  case "$$(uname -s)-$$(uname -m)" in \
 	    Linux-x86_64) arch=x86_64; sum=$(ELAN_SHA256_x86_64);; \
 	    Linux-aarch64) arch=aarch64; sum=$(ELAN_SHA256_aarch64);; \
 	    *) arch=;; \
 	  esac; \
 	  if [ -n "$$arch" ]; then \
-	    tmp=$$(mktemp -d) && \
 	    curl -sSfL -o $$tmp/elan.tar.gz https://github.com/leanprover/elan/releases/download/$(ELAN_VERSION)/elan-$$arch-unknown-linux-gnu.tar.gz && \
 	    echo "$$sum  $$tmp/elan.tar.gz" | sha256sum --check --quiet && \
 	    tar -xzf $$tmp/elan.tar.gz -C $$tmp && \
-	    $$tmp/elan-init -y --default-toolchain none && \
-	    rm -rf $$tmp; \
+	    $$tmp/elan-init -y --default-toolchain none; \
 	  else \
-	    curl -sSfL https://raw.githubusercontent.com/leanprover/elan/$(ELAN_VERSION)/elan-init.sh | sh -s -- -y --default-toolchain none; \
+	    curl -sSfL -o $$tmp/elan-init.sh https://raw.githubusercontent.com/leanprover/elan/$(ELAN_VERSION)/elan-init.sh && \
+	    sh $$tmp/elan-init.sh -y --default-toolchain none; \
 	  fi; \
+	  status=$$?; rm -rf $$tmp; [ $$status -eq 0 ] || exit $$status; \
 	fi
 	elan toolchain install $$(cat lean-toolchain)
 
@@ -168,6 +173,7 @@ tests: build
 	python3 tests/live_change_unsatisfiable.py
 	python3 tests/live_change_applied.py
 
-# Everything that CI checks (.github/workflows/ci.yml), one step after the other. CI runs the same
-# steps in four parallel jobs.
+# Everything that CI checks (.github/workflows/ci.yml), one target after the other. CI runs the
+# same targets in four parallel jobs. CI also builds its own `bwrap`; `make ci` uses the `bwrap` on
+# PATH, or the one that COMPARATOR_BWRAP names.
 ci: install comparator canary tests agree

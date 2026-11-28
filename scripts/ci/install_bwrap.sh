@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Copied from leanprover/lean-eval, scripts/install_bwrap.sh at commit
-# f03b744959aac50ab1dd8ee2d4dd4397df5d4e6f, under the Apache License 2.0
-# (https://www.apache.org/licenses/LICENSE-2.0). Changes: this header, the comments, and the name
-# of the AppArmor profile (`rpg-ci-bwrap`, not `palomar-bwrap`).
+# f03b744959aac50ab1dd8ee2d4dd4397df5d4e6f. Copyright 2026 Lean FRO, LLC. Licensed under the
+# Apache License 2.0: the full text is in scripts/ci/LICENSE-Apache-2.0.txt. Changes: this header,
+# the comments, and the name of the AppArmor profile (`rpg-ci-bwrap`, not `palomar-bwrap`).
 #
 # `lake check` and `lake comparator` build the project inside a bubblewrap (bwrap) sandbox. This
 # script builds bwrap 0.12.0 from the upstream release, checks its SHA-256, installs it in the
@@ -11,7 +11,8 @@
 #
 # Ubuntu 24.04 lets only some programs use unprivileged user namespaces
 # (kernel.apparmor_restrict_unprivileged_userns=1). On such a kernel, the script loads an AppArmor
-# profile that gives the `userns` permission to this one binary, and nothing else.
+# profile that lets this one binary make user namespaces. The profile does not restrict the binary
+# in any other way.
 #
 # Needs: meson, ninja-build, libcap-dev, curl, and sudo for the profile.
 # Usage: bash scripts/ci/install_bwrap.sh <absolute install folder>
