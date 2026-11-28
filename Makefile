@@ -10,9 +10,11 @@ PORT ?= 8080
 # To play from the host of a VM (virtual machine), use the VM's address: make run HOST=10.211.55.6
 HOST ?= 127.0.0.1
 
-# elan installs `elan`, `lean` and `lake` in ~/.elan/bin. It adds that folder to the PATH of new
-# shells only, so add it here too: then `make install` works in the shell that runs it.
-export PATH := $(HOME)/.elan/bin:$(PATH)
+# elan installs `elan`, `lean` and `lake` in $ELAN_HOME/bin, or in ~/.elan/bin when ELAN_HOME is
+# not set. It adds that folder to the PATH of new shells only, so add it here too: then
+# `make install` works in the shell that runs it. The folder goes at the end of PATH, so a `lake`
+# that is already on PATH comes first.
+export PATH := $(PATH):$(or $(ELAN_HOME),$(HOME)/.elan)/bin
 
 # The elan release that `make toolchain` installs, and the SHA-256 of its Linux downloads.
 ELAN_VERSION = v4.4.0
@@ -78,8 +80,11 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # declarations that they export through the Lean kernel. The replay fails if a declaration uses
 # `sorry` or an axiom other than `propext`, `Quot.sound` and `Classical.choice`. An `example` or a
 # `#guard` runs when Lake builds its module. Lake builds a module again when the module or one of
-# its imports changes. The source checks come first because
-# they are fast, and the replay takes more than a minute.
+# its imports changes. The source checks come first because they are fast, and the replay takes
+# more than a minute.
+# Lean does not export an `example`, so the replay cannot see a `sorry` in one. Lean only prints
+# the warning "declaration uses `sorry`", and Lake prints it again for a module that it does not
+# build again. So `make check` also fails when the output of `lake check` has that warning.
 # There is no plain `lake build` here. Lean code can run programs while it builds, and only
 # `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's
 # code outside the sandbox, and `lake check` would then reuse what that build wrote. `lake check`
@@ -88,7 +93,12 @@ check:
 	@if grep -rnE '$(FORBIDDEN)' Rpg/Adventures; then \
 	  echo "error: a forbidden word is used above"; exit 1; fi
 	@$(MAKE) --no-print-directory check-rules
-	lake check
+	@echo lake check; mkdir -p .lake; \
+	( lake check 2>&1; echo $$? > .lake/check.status ) | tee .lake/check.log; \
+	status=$$(cat .lake/check.status); \
+	if grep -q 'declaration uses .sorry.' .lake/check.log; then \
+	  echo "error: a declaration uses sorry (see the warning above)"; exit 1; fi; \
+	exit $$status
 
 # People own the rules files of each Adventure. A DM may not change them.
 # During play, the DM can propose a live change: equipment, combat effects, and new or replaced

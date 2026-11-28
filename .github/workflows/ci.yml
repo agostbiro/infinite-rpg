@@ -13,8 +13,9 @@ on:
 permissions:
   contents: read
 
-# Jobs may read the build cache, but only the `proofs` job may write to it. The other jobs run the
-# project's programs outside the sandbox, so they must not save a build that `proofs` restores.
+# Jobs may read the build cache, but only the `proofs` job may write to it. The `tests` and `agree`
+# jobs build and run the project outside the sandbox, so they must not save a build that `proofs`
+# restores. `canary` and `ci` do not use the cache.
 cache-mode: read
 
 # A new push to a pull request stops the older run of that pull request. Each run on main has a
