@@ -99,14 +99,15 @@ check:
 	@echo lake check; \
 	tmp=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
-	here=$$(pwd -P) && there=$$(cd "$$tmp" && pwd -P) || exit 1; \
-	case "$$there/" in "$$here/.lake/"*) \
+	there=$$(cd "$$tmp" && pwd -P) || exit 1; \
+	if [ -d .lake ]; then build=$$(cd .lake && pwd -P) || exit 1; else build=$$(pwd -P)/.lake; fi; \
+	case "$$there/" in "$$build/"*) \
 	  echo "error: the temporary folder $$there is inside .lake; set TMPDIR to a folder outside it"; exit 1;; esac; \
 	( lake check 2>&1; echo $$? > "$$tmp/status" ) | tee "$$tmp/log" || { \
 	  echo "error: could not write the log of lake check"; exit 1; }; \
 	status=$$(cat "$$tmp/status") || { echo "error: could not read the exit status of lake check"; exit 1; }; \
 	case "$$status" in ''|*[!0-9]*) echo "error: no exit status from lake check"; exit 1;; esac; \
-	grep -q 'declaration uses .sorry.' "$$tmp/log"; found=$$?; \
+	grep -qE 'warning: .*declaration uses `sorry`' "$$tmp/log"; found=$$?; \
 	case $$found in \
 	  0) echo "error: a declaration uses sorry (see the warning above)"; exit 1;; \
 	  1) ;; \
@@ -203,8 +204,9 @@ tests: build
 	python3 tests/live_change_applied.py
 	python3 .agents/skills/add-mechanic/scripts/test_check.py
 
-# Everything that CI checks (.github/workflows/ci.yml), one target after the other. CI runs the
-# same targets in four parallel jobs, and a fifth job that passes only if all four pass. CI also
-# builds its own `bwrap`. `make ci` uses the `bwrap` on PATH, or the one that COMPARATOR_BWRAP
-# names.
+# The make targets that CI runs (.github/workflows/ci.yml), one target after the other. CI runs the
+# same targets in four parallel jobs, and a fifth job that passes only if all four pass. The
+# workflow also has steps that `make ci` does not have: it builds its own `bwrap`, fails if the
+# commit has a `.lake`, and lists the changes to the spec. `make ci` uses the `bwrap` on PATH, or
+# the one that COMPARATOR_BWRAP names, and it can reuse the `.lake` of your checkout.
 ci: install comparator canary tests agree
