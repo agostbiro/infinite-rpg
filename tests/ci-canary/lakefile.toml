@@ -1,0 +1,6 @@
+# The CI canary: a project that `lake check` must reject. Run: make canary
+name = "canary"
+defaultTargets = ["Canary"]
+
+[[lean_lib]]
+name = "Canary"

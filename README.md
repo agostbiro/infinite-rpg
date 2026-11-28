@@ -18,7 +18,7 @@ It also explains what Lean verifies and how.
 
 ## Quick Start
 
-Prerequisites: `make`, `git`, and `curl`. `make install` installs Lean.
+Prerequisites: Linux, `make`, `git`, `curl`, and `bwrap` (bubblewrap) that can make user namespaces. `make install` installs Lean, and then checks every proof inside a `bwrap` sandbox. The sandbox works only on Linux. On Ubuntu 24.04 and later, AppArmor lets only some programs make user namespaces: [scripts/ci/install_bwrap.sh](scripts/ci/install_bwrap.sh) builds a `bwrap` and gives it that permission, as CI does. To use that `bwrap`, set `COMPARATOR_BWRAP` to its path.
 
 ```
 make install
@@ -64,6 +64,27 @@ A consistent adventure with no dead ends can still be too easy or too hard.
 So after verification we play 1200 sample games and run a [statistical test](./Rpg/Probability/StatisticalAdmission.lean#L102) to check that the death rate in the first 6 turns fits a curve where danger rises over time.
 
 Lean [proves](./Rpg/Probability/StatisticalAdmission.lean#L160) that the test is sound: if the sample games act like independent random games, the test accepts an adventure that is off the curve at most 5% of the time.
+
+## Continuous integration
+
+[![CI](https://github.com/agostbiro/infinite-rpg/actions/workflows/ci.yml/badge.svg)](https://github.com/agostbiro/infinite-rpg/actions/workflows/ci.yml)
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on each pull request and on each push to main. `make ci` runs the same steps on your machine, one after the other. CI has four jobs, and they run in parallel:
+
+- `proofs` runs `make install`, the path a judge runs: the source checks, then `lake check`, then the build. `lake check` builds the project in a `bwrap` sandbox and replays every proof through the Lean kernel. It fails on `sorry` and on any axiom other than `propext`, `Quot.sound` and `Classical.choice`. Then `lake comparator` checks that the main theorems prove the statements in `Comparator/Statements.lean`. The job summary shows every change to `Comparator/Statements.lean` and `comparator.json`, because a person must review a change to the spec.
+- `canary` shows that the check can fail: `lake check` must reject [tests/ci-canary](tests/ci-canary/Canary.lean), a project with one theorem proved by `sorry`.
+- `tests` runs the fast tests (`make tests`): `certify`, `compare-exit-laws`, `cheats`, `validate`, `change-check`, the 3D page tests, and two server tests with recorded replies.
+- `agree` compares the exact Fight model with the simulator (`make agree`).
+
+The `ci` job passes only if all four pass. CI has no API key, and it never calls the Claude API. Two tests are not in CI yet, because they need a recorded Wish: `tests/live_change_integration.py` ([#15](https://github.com/agostbiro/infinite-rpg/issues/15)) and the browser test ([#16](https://github.com/agostbiro/infinite-rpg/issues/16)).
+
+What CI trusts:
+
+- **A green pull request is not a proof. The run on main is.** On main, `proofs` starts from no build, so the kernel checks a build made from the source, in the sandbox. On a pull request, `proofs` starts from the last build of that pull request, else from the last build of main, and builds again only the files that changed. `lake check` does not check a restored build against the source. Code in a pull request can also run during its build, write files that its next run reuses, or change `ci.yml`. CI saves a build only right after the sandboxed checks, and main never reads a build from a pull request.
+- `tests` and `agree` do not check proofs. They start from the last saved build and build what changed outside the sandbox.
+- GitHub's `ubuntu-24.04` runner, and `bwrap` 0.12.0, built from its release with a fixed SHA-256 ([scripts/ci/install_bwrap.sh](scripts/ci/install_bwrap.sh), from Lean's [lean-eval](https://github.com/leanprover/lean-eval)). An AppArmor profile gives that binary the `userns` permission, and nothing else. CI never turns the sandbox off.
+- The Lean toolchain, downloaded by elan from the Lean release at each run, and never from a cache. On Linux, `make toolchain` installs elan `v4.4.0` and checks its SHA-256. On other systems, it runs the installer script of that release, which downloads the latest elan.
+- `make check` on your machine also runs `lake check` before `lake build`, so no plain build runs the project's code before the sandboxed check. CI does not run `--paranoid`: the extra kernel nanoda stops with a stack overflow on the full project.
 
 ## Limitations
 
