@@ -16,9 +16,9 @@
 #
 # The profile stays in /etc/apparmor.d after the script ends, and it names the binary by its path.
 # Any program that a user puts at that path gets the same permission. The script is made for a CI
-# runner, which is thrown away after the job. On your own machine, install into a folder that only
-# root can change. To remove the profile: sudo apparmor_parser -R /etc/apparmor.d/rpg-ci-bwrap,
-# then sudo rm /etc/apparmor.d/rpg-ci-bwrap.
+# runner, which is thrown away after the job. Do not run it on your own machine. If you ran it on a
+# machine that restricts user namespaces, remove the profile:
+# sudo apparmor_parser -R /etc/apparmor.d/rpg-ci-bwrap, then sudo rm /etc/apparmor.d/rpg-ci-bwrap.
 #
 # Needs: meson, ninja-build, libcap-dev, curl, and sudo for the profile.
 # Usage: bash scripts/ci/install_bwrap.sh <absolute install folder>

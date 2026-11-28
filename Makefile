@@ -1,7 +1,7 @@
 .PHONY: install toolchain run run-fake build check check-rules cheats validate certify compare-exit-laws comparator agree test-spatial test-browser canary tests ci
 
-# Run the targets one at a time, also with `make -j`. Two `lake` processes must not run in one
-# checkout at the same time.
+# In one run of make, run the targets one at a time, also with `make -j`. Two `lake` processes must
+# not run in one checkout at the same time. This line cannot stop two separate runs of make.
 .NOTPARALLEL:
 
 # The port of the game server: make run PORT=9000
@@ -23,13 +23,14 @@ ELAN_SHA256_aarch64 = 45cde3006f82f98804c94cf2ca4949d117060a5f3cc8afa62f52375994
 install: toolchain
 	$(MAKE) check
 
-# Install elan, if it is not installed, and the Lean toolchain named in lean-toolchain.
-# On Linux x86-64 and AArch64, this downloads the elan release $(ELAN_VERSION) and checks its
-# SHA-256. On other systems, it runs the installer script of that release, which downloads the
+# Install elan, if it is not installed, and the Lean toolchain named in lean-toolchain, if it is not
+# installed. On Linux x86-64 and AArch64, this downloads the elan release $(ELAN_VERSION) and checks
+# its SHA-256. On other systems, it runs the installer script of that release, which downloads the
 # latest elan. An elan that is already installed is used as it is, at any version.
 toolchain:
 	@if ! command -v elan >/dev/null; then \
 	  tmp=$$(mktemp -d) || exit 1; \
+	  trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
 	  case "$$(uname -s)-$$(uname -m)" in \
 	    Linux-x86_64) arch=x86_64; sum=$(ELAN_SHA256_x86_64);; \
 	    Linux-aarch64) arch=aarch64; sum=$(ELAN_SHA256_aarch64);; \
@@ -44,7 +45,6 @@ toolchain:
 	    curl -sSfL -o "$$tmp/elan-init.sh" https://raw.githubusercontent.com/leanprover/elan/$(ELAN_VERSION)/elan-init.sh && \
 	    sh "$$tmp/elan-init.sh" -y --default-toolchain none; \
 	  fi; \
-	  status=$$?; rm -rf -- "$$tmp"; [ $$status -eq 0 ] || exit $$status; \
 	fi
 	elan toolchain install $$(cat lean-toolchain)
 
@@ -74,9 +74,11 @@ build:
 FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|macro_rules|syntax|elab|set_option)\b|@\[|attribute *\[
 
 # Fail if a DM file uses a forbidden word or changes the rules. Then `lake check` builds the
-# default targets (the `Rpg` library and the `rpg` game) in the sandbox, and replays each of their
-# declarations through the Lean kernel. The replay fails if a declaration uses `sorry` or an axiom
-# other than `propext`, `Quot.sound` and `Classical.choice`. The source checks come first because
+# default targets (the `Rpg` library and the `rpg` game) in the sandbox, and replays the
+# declarations that they export through the Lean kernel. The replay fails if a declaration uses
+# `sorry` or an axiom other than `propext`, `Quot.sound` and `Classical.choice`. An `example` or a
+# `#guard` runs only while its module builds, so a module that is already built does not run it
+# again. The source checks come first because
 # they are fast, and the replay takes more than a minute.
 # There is no plain `lake build` here. Lean code can run programs while it builds, and only
 # `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's
@@ -178,6 +180,7 @@ tests: build
 	python3 .agents/skills/add-mechanic/scripts/test_check.py
 
 # Everything that CI checks (.github/workflows/ci.yml), one target after the other. CI runs the
-# same targets in four parallel jobs. CI also builds its own `bwrap`. `make ci` uses the `bwrap` on
-# PATH, or the one that COMPARATOR_BWRAP names.
+# same targets in four parallel jobs, and a fifth job that passes only if all four pass. CI also
+# builds its own `bwrap`. `make ci` uses the `bwrap` on PATH, or the one that COMPARATOR_BWRAP
+# names.
 ci: install comparator canary tests agree

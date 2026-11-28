@@ -1,7 +1,7 @@
 # CI: build and check the proofs in the sandbox, check the main theorems with Comparator, and run
-# the fast tests. Four jobs run in parallel. The `ci` job passes only if all four pass. `make ci` runs the
-# same make targets on your machine. The README section "Continuous integration" says what a green
-# run shows, and what it does not show.
+# the fast tests. Four jobs run in parallel, and a fifth job, `ci`, passes only if all four pass.
+# `make ci` runs the same make targets on your machine. The README section "Continuous integration"
+# says what a green run shows, and what it does not show.
 name: CI
 
 on:
@@ -18,8 +18,8 @@ permissions:
 cache-mode: read
 
 # A new push to a pull request stops the older run of that pull request. Each run on main has a
-# group of its own, so GitHub does not cancel it when the next commit comes. Each commit on main
-# gets its check from scratch.
+# group of its own, so GitHub does not cancel it when the next commit comes. The last commit of each
+# push to main that starts CI gets its check from scratch.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -30,8 +30,9 @@ jobs:
   # On main, this job starts from no build: main is checked from scratch. On a pull request, it
   # starts from the last build of that pull request, else of its base branch (only if someone ran
   # CI on that branch by hand), else of main.
-  # It saves its build right after the sandboxed checks. Lean code that runs while the project
-  # builds runs inside the sandbox. No compiled program of the project runs before the save.
+  # It saves its build right after `lake check` and `lake comparator`. In this job, the project's
+  # code runs only inside the sandbox before the save: Lean code such as `#guard` runs while the
+  # project builds, and no compiled program of the project runs.
   proofs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -48,41 +49,40 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
-          PR: ${{ github.event.pull_request.number }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           files="Comparator/Statements.lean comparator.json"
           if [ "$EVENT" = pull_request ]; then
             # The base of the pull request. For a pull request on top of another one, this is the
             # other branch, not main.
-            base=HEAD^1
-            baseline="the base branch of this pull request, at $(git rev-parse --short HEAD^1)"
-            link="$REPO_URL/pull/$PR/files"
+            base=$(git rev-parse HEAD^1)
+            baseline="the base branch of this pull request, at $base"
           elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
             echo "CI did not compare the spec files, because this run has no earlier commit." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           # This fetch has no credentials. It works only while the repository is public.
           elif git fetch --quiet --depth=1 origin "$BEFORE"; then
             base=$BEFORE
-            baseline="the earlier head of main, $(git rev-parse --short "$BEFORE")"
-            link="$REPO_URL/compare/$BEFORE...$SHA"
+            baseline="the earlier head of main, $base"
           else
             echo "::error title=No spec summary::Could not fetch $BEFORE, so the changes to the spec files are not listed."
             exit 1
           fi
           diff=$(git diff "$base" HEAD -- $files)
           size=$(printf '%s' "$diff" | wc -c)
+          # A two-dot comparison of the two exact commits, so the link shows the same changes later.
+          link="$REPO_URL/compare/$base..$SHA"
           {
             echo "## Changes to \`Comparator/Statements.lean\` and \`comparator.json\`"
             echo
-            echo "Compared with $baseline. All the changes: $link"
+            echo "Compared with $baseline. The checked commit is $SHA. All the changes between the two commits: $link"
             echo
             echo "This summary lists only these two files. A change to a definition that a statement uses can change what the statement means. Such a change does not show here."
             echo
             if [ -z "$diff" ]; then
-              echo "These two files did not change."
+              echo "Neither file changed."
             else
-              echo "These two files changed. A person must review the changes. The proofs show only that the code meets the statements."
+              echo "One or both of these files changed. A person must review the changes. The proofs show only that the code meets the statements."
               echo
               # An indented code block, so that no line of the diff can end it. GitHub limits a
               # summary to 1 MiB, so show at most 200 kB.
