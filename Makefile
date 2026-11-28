@@ -87,9 +87,10 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # its imports changes. The source checks come first because they are fast, and the replay takes
 # more than a minute.
 # Lean does not export an `example`, so the replay cannot see a `sorry` in one. Lean only prints
-# the warning "declaration uses `sorry`" (with `pp.sorrySource`, also the place of the `sorry`),
-# and Lake prints it again for a module that it does not
-# build again. So `make check` also fails when the output of `lake check` has that warning.
+# the warning "declaration uses `sorry`", and Lake prints it again for a module that it does not
+# build again. So `make check` also fails when the output of `lake check` has that warning. Options
+# such as `pp.explicit` or `pp.sorrySource` change the end of the warning (for example
+# "declaration uses `sorryAx ..."), so the check matches only its start.
 # The log and the exit status go to a temporary folder outside `.lake`, which the sandbox can
 # write to. `make check` fails if that folder is inside `.lake` (for example through TMPDIR), or if
 # the log or the status cannot be written or read.
@@ -112,7 +113,7 @@ check:
 	  echo "error: could not write the log of lake check"; exit 1; }; \
 	status=$$(cat "$$tmp/status") || { echo "error: could not read the exit status of lake check"; exit 1; }; \
 	case "$$status" in ''|*[!0-9]*) echo "error: no exit status from lake check"; exit 1;; esac; \
-	grep -qE '^warning: .+:[0-9]+:[0-9]+: declaration uses `sorry( `[^`]*)?`$$' "$$tmp/log"; found=$$?; \
+	grep -qE '^warning: .+:[0-9]+:[0-9]+: declaration uses `sorry' "$$tmp/log"; found=$$?; \
 	case $$found in \
 	  0) echo "error: a declaration uses sorry (see the warning above)"; exit 1;; \
 	  1) ;; \
