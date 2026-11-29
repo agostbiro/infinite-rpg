@@ -84,9 +84,9 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # declarations that they export through the Lean kernel. Then it checks the axioms that each
 # declaration uses. `lake check` fails if a declaration uses `sorry` or an axiom other than
 # `propext`, `Quot.sound` and `Classical.choice`, also when the kernel accepts it. An `example` or a
-# `#guard` runs when Lake builds its module. Lake builds a module again when the module or one of
-# its imports changes. The source checks come first because they are fast, and the replay takes
-# more than a minute.
+# `#guard` runs only when Lake builds its module. A module whose build Lake reuses does not run
+# them again. The source checks come first because they are fast, and the replay takes more than a
+# minute.
 # Lean does not export an `example`, so the replay cannot see a `sorry` in one. So lakefile.toml
 # gives Lean the argument `-E hasSorry` for the two default targets. Lean then reports the warning
 # "declaration uses `sorry`" as an error, and the build fails. Lake builds a module again when its
