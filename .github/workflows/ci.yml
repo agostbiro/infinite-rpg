@@ -83,9 +83,10 @@ jobs:
             echo
             # On a pull request, $SHA is GitHub's merge commit, and a clone does not have it. So the
             # command fetches both commits by SHA from this repository on GitHub before it compares
-            # them. A fork or a mirror may not have the merge commit. `:(top)` makes Git read each
-            # path from the top of the repository, also when the command runs in a subfolder.
-            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git fetch $REPO_URL $base $SHA && git diff $base $SHA -- ':(top)Comparator/Statements.lean' ':(top)comparator.json'\`"
+            # them. A fork or a mirror may not have the merge commit. `:(top)` and `--no-relative`
+            # make Git read and show each path from the top of the repository, also when the
+            # command runs in a subfolder or the Git settings set `diff.relative`.
+            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git fetch $REPO_URL $base $SHA && git diff --no-relative $base $SHA -- ':(top)Comparator/Statements.lean' ':(top)comparator.json'\`"
             echo
             echo "This summary lists only these two files. A change to a definition that a statement uses can change what the statement means. Such a change does not show here."
             echo
