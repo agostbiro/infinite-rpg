@@ -91,9 +91,9 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # gives Lean the argument `-E hasSorry` for the two default targets. Lean then reports the warning
 # "declaration uses `sorry`" as an error, and the build fails. Lake builds a module again when its
 # arguments change, so a build that was made without the argument cannot hide that error.
-# There is no plain `lake build` here. Lean code can run programs while it builds, and only
-# `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's
-# code outside the sandbox, and `lake check` would then reuse what that build wrote. `lake check`
+# There is no plain `lake build` here. Lean code can run programs while it builds. A plain build
+# before `lake check` would run the project's code outside the sandbox, and `lake check` would
+# then reuse what that build wrote. `lake check`
 # also builds the game, so `make run` has nothing left to build.
 check:
 	@if grep -rnE '$(FORBIDDEN)' Rpg/Adventures; then \
@@ -166,8 +166,9 @@ agree:
 	lake exe agree
 
 # Show that the proof check can fail. tests/ci-canary is a small project with one theorem proved by
-# `sorry`. `lake check` must reject it with exit code 1 and name `sorryAx`. Any other result means
-# that the check is broken, for example because the sandbox did not start.
+# `sorry`. `make canary` fails unless `lake check` exits with code 1 and the message
+# "Axiom 'sorryAx' is not permitted". So it fails, for example, if the sandbox does not start, or if
+# Lake changes that message.
 # tests/ci-canary-example has one `example` proved by `sorry`, and the `-E hasSorry` argument of the
 # root lakefile.toml. `make canary` fails unless `lake check` rejects the example with the error
 # "declaration uses `sorry`". So it fails, for example, if a new version of Lean stops

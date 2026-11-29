@@ -81,7 +81,9 @@ jobs:
             echo
             echo "Compared with $baseline. The checked commit is $SHA. Compare these commits on GitHub: $link"
             echo
-            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git diff $base $SHA -- $files\`"
+            # On a pull request, $SHA is GitHub's merge commit, and a clone does not have it. So the
+            # command fetches both commits by SHA before it compares them.
+            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git fetch origin $base $SHA && git diff $base $SHA -- $files\`"
             echo
             echo "This summary lists only these two files. A change to a definition that a statement uses can change what the statement means. Such a change does not show here."
             echo
@@ -95,7 +97,7 @@ jobs:
               printf '%s\n' "$diff" | head -c 200000 | sed 's/^/    /'
               if [ "$size" -gt 200000 ]; then
                 echo
-                echo "The diff is longer than 200 kB, so it stops here. Use the git diff command above to see all of it."
+                echo "The diff is longer than 200 kB, so it stops here. Use the git command above to see all of it."
               fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
