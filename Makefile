@@ -86,15 +86,10 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 # `#guard` runs when Lake builds its module. Lake builds a module again when the module or one of
 # its imports changes. The source checks come first because they are fast, and the replay takes
 # more than a minute.
-# Lean does not export an `example`, so the replay cannot see a `sorry` in one. Lean only prints
-# the warning "declaration uses `sorry`", and Lake prints it again for a module that it does not
-# build again. So `make check` also fails when the output of `lake check` has that warning. Lean
-# writes it in one place (Lean/AddDecl.lean): "declaration uses `<term>`". Options such as
-# `pp.explicit` or `pp.proofs` change how the term looks (`sorryAx ...`, `⋯`), so the check
-# matches only the text before the term.
-# The log and the exit status go to a temporary folder outside `.lake`, which the sandbox can
-# write to. `make check` fails if that folder is inside `.lake` (for example through TMPDIR), or if
-# the log or the status cannot be written or read.
+# Lean does not export an `example`, so the replay cannot see a `sorry` in one. So lakefile.toml
+# gives Lean the argument `-E hasSorry` for the two default targets. Lean then reports the warning
+# "declaration uses `sorry`" as an error, and the build fails. Lake builds a module again when its
+# arguments change, so a build that was made without the argument cannot hide that error.
 # There is no plain `lake build` here. Lean code can run programs while it builds, and only
 # `lake check` builds inside the sandbox. A plain build before `lake check` would run the project's
 # code outside the sandbox, and `lake check` would then reuse what that build wrote. `lake check`
@@ -103,24 +98,7 @@ check:
 	@if grep -rnE '$(FORBIDDEN)' Rpg/Adventures; then \
 	  echo "error: a forbidden word is used above"; exit 1; fi
 	@$(MAKE) --no-print-directory check-rules
-	@echo lake check; \
-	tmp=$$(mktemp -d) || exit 1; \
-	trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
-	there=$$(cd "$$tmp" && pwd -P) || exit 1; \
-	if [ -d .lake ]; then build=$$(cd .lake && pwd -P) || exit 1; else build=$$(pwd -P)/.lake; fi; \
-	case "$$there/" in "$$build/"*) \
-	  echo "error: the temporary folder $$there is inside .lake; set TMPDIR to a folder outside it"; exit 1;; esac; \
-	( lake check 2>&1; echo $$? > "$$tmp/status" ) | tee "$$tmp/log" || { \
-	  echo "error: could not write the log of lake check"; exit 1; }; \
-	status=$$(cat "$$tmp/status") || { echo "error: could not read the exit status of lake check"; exit 1; }; \
-	case "$$status" in ''|*[!0-9]*) echo "error: no exit status from lake check"; exit 1;; esac; \
-	grep -qE '^warning: .+:[0-9]+:[0-9]+: declaration uses `' "$$tmp/log"; found=$$?; \
-	case $$found in \
-	  0) echo "error: a declaration uses sorry (see the warning above)"; exit 1;; \
-	  1) ;; \
-	  *) echo "error: could not read the log of lake check"; exit 1;; \
-	esac; \
-	exit $$status
+	lake check
 
 # People own the rules files of each Adventure. A DM may not change them.
 # During play, the DM can propose a live change: equipment, combat effects, and new or replaced
@@ -189,6 +167,9 @@ agree:
 # Show that the proof check can fail. tests/ci-canary is a small project with one theorem proved by
 # `sorry`. `lake check` must reject it with exit code 1 and name `sorryAx`. Any other result means
 # that the check is broken, for example because the sandbox did not start.
+# tests/ci-canary-example has one `example` proved by `sorry`, and the `-E hasSorry` argument of the
+# root lakefile.toml. Its build must fail with the error "declaration uses `sorry`". Any other
+# result means that `-E hasSorry` no longer works, for example with a new version of Lean.
 canary:
 	@out=$$(cd tests/ci-canary && lake check 2>&1); status=$$?; \
 	echo "$$out" | tail -n 4; \
@@ -196,6 +177,14 @@ canary:
 	  echo "canary: lake check rejected the sorry, as it must"; \
 	else \
 	  echo "error: lake check must reject tests/ci-canary with exit code 1 and name sorryAx (exit code $$status)"; \
+	  exit 1; \
+	fi
+	@out=$$(cd tests/ci-canary-example && lake check 2>&1); status=$$?; \
+	if [ $$status -eq 1 ] && echo "$$out" | grep -E '^error: Canary\.lean:[0-9]+:[0-9]+: declaration uses `sorry`'; then \
+	  echo "canary: the build rejected the sorry in an example, as it must"; \
+	else \
+	  echo "$$out"; \
+	  echo "error: lake check must reject tests/ci-canary-example with exit code 1 and the error 'declaration uses sorry' (exit code $$status)"; \
 	  exit 1; \
 	fi
 

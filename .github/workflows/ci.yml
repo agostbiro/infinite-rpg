@@ -147,7 +147,8 @@ jobs:
           path: .lake
           key: ${{ steps.key.outputs.key }}
 
-  # Show that the proof check can fail: `lake check` must reject a project with a `sorry`.
+  # Show that the proof check can fail: `lake check` must reject a `sorry` in a theorem, and a
+  # `sorry` in an `example` built with `-E hasSorry`.
   canary:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -167,7 +168,7 @@ jobs:
       - name: Install Lean (make toolchain)
         run: make toolchain
 
-      - name: Check that lake check rejects a sorry (make canary)
+      - name: Check that lake check rejects a sorry in a theorem and in an example (make canary)
         run: make canary
 
   # The fast tests. This job does not check proofs, so it trusts the build it restores.
