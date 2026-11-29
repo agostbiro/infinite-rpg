@@ -62,8 +62,10 @@ jobs:
           elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
             echo "CI did not compare the spec files, because this run has no earlier commit." >> "$GITHUB_STEP_SUMMARY"
             exit 0
-          # This fetch has no credentials. It works only while the repository is public.
-          elif git fetch --quiet --depth=1 origin "$BEFORE"; then
+          # On a push of one commit, the checkout already has the earlier head (fetch-depth 2).
+          # Otherwise fetch it. This fetch has no credentials. It works only while the repository
+          # is public.
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$BEFORE"; then
             base=$BEFORE
             baseline="the earlier head of main, $base"
           else

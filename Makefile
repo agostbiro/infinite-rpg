@@ -81,8 +81,9 @@ FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|
 
 # Fail if a DM file uses a forbidden word or changes the rules. Then `lake check` builds the
 # default targets (the `Rpg` library and the `rpg` game) in the sandbox, and replays the
-# declarations that they export through the Lean kernel. The replay fails if a declaration uses
-# `sorry` or an axiom other than `propext`, `Quot.sound` and `Classical.choice`. An `example` or a
+# declarations that they export through the Lean kernel. Then it checks the axioms that each
+# declaration uses. `lake check` fails if a declaration uses `sorry` or an axiom other than
+# `propext`, `Quot.sound` and `Classical.choice`, also when the kernel accepts it. An `example` or a
 # `#guard` runs when Lake builds its module. Lake builds a module again when the module or one of
 # its imports changes. The source checks come first because they are fast, and the replay takes
 # more than a minute.
@@ -168,8 +169,9 @@ agree:
 # `sorry`. `lake check` must reject it with exit code 1 and name `sorryAx`. Any other result means
 # that the check is broken, for example because the sandbox did not start.
 # tests/ci-canary-example has one `example` proved by `sorry`, and the `-E hasSorry` argument of the
-# root lakefile.toml. Its build must fail with the error "declaration uses `sorry`". Any other
-# result means that `-E hasSorry` no longer works, for example with a new version of Lean.
+# root lakefile.toml. `make canary` fails unless `lake check` rejects the example with the error
+# "declaration uses `sorry`". So it fails, for example, if a new version of Lean stops
+# `-E hasSorry` from working, or if the sandbox does not start.
 canary:
 	@out=$$(cd tests/ci-canary && lake check 2>&1); status=$$?; \
 	echo "$$out" | tail -n 4; \
