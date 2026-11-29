@@ -82,8 +82,9 @@ jobs:
             echo "Compared with $baseline. The checked commit is $SHA. Compare these commits on GitHub: $link"
             echo
             # On a pull request, $SHA is GitHub's merge commit, and a clone does not have it. So the
-            # command fetches both commits by SHA before it compares them.
-            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git fetch origin $base $SHA && git diff $base $SHA -- $files\`"
+            # command fetches both commits by SHA from this repository on GitHub before it compares
+            # them. A fork or a mirror may not have the merge commit.
+            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git fetch $REPO_URL $base $SHA && git diff $base $SHA -- $files\`"
             echo
             echo "This summary lists only these two files. A change to a definition that a statement uses can change what the statement means. Such a change does not show here."
             echo
@@ -119,11 +120,13 @@ jobs:
           bwrap_path=$(bash scripts/ci/install_bwrap.sh "$RUNNER_TEMP/bwrap")
           echo "COMPARATOR_BWRAP=$bwrap_path" >> "$GITHUB_ENV"
 
+      # The two canaries are separate Lake projects with their own `.lake`, so they are not in the
+      # key. The `tests` and `agree` jobs compute the same key.
       - name: Compute the cache key
         id: key
         run: |
           echo "prefix=lake-${{ hashFiles('lean-toolchain') }}-" >> "$GITHUB_OUTPUT"
-          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', '**/*.lean') }}" >> "$GITHUB_OUTPUT"
+          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', '**/*.lean', '!tests/ci-canary/**', '!tests/ci-canary-example/**') }}" >> "$GITHUB_OUTPUT"
 
       # On a pull request, restore a build. On a push to main and on a run by hand, only look up the
       # key, so that the check starts from no build and the save step knows if the key is already
@@ -188,7 +191,7 @@ jobs:
         id: key
         run: |
           echo "prefix=lake-${{ hashFiles('lean-toolchain') }}-" >> "$GITHUB_OUTPUT"
-          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', '**/*.lean') }}" >> "$GITHUB_OUTPUT"
+          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', '**/*.lean', '!tests/ci-canary/**', '!tests/ci-canary-example/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore the latest build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -216,7 +219,7 @@ jobs:
         id: key
         run: |
           echo "prefix=lake-${{ hashFiles('lean-toolchain') }}-" >> "$GITHUB_OUTPUT"
-          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', '**/*.lean') }}" >> "$GITHUB_OUTPUT"
+          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', '**/*.lean', '!tests/ci-canary/**', '!tests/ci-canary-example/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore the latest build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
