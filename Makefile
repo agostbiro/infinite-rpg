@@ -188,7 +188,9 @@ canary:
 	@tmp=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
 	cp lakefile.toml lake-manifest.json lean-toolchain "$$tmp/" || exit 1; \
-	cp -R tests/ci-canary-example/. "$$tmp/" || exit 1; \
+	mkdir "$$tmp/Rpg" || exit 1; \
+	cp tests/ci-canary-example/Main.lean "$$tmp/" || exit 1; \
+	cp tests/ci-canary-example/Rpg/Canary.lean "$$tmp/Rpg/" || exit 1; \
 	out=$$(cd "$$tmp" && lake check 2>&1); status=$$?; \
 	if [ $$status -eq 1 ] \
 	  && echo "$$out" | grep -E '^error: Rpg/Canary\.lean:[0-9]+:[0-9]+: declaration uses `sorry`' \
