@@ -1,8 +1,0 @@
-# The CI canary for an `example`: a project that `lake check` must reject. Run: make canary
-name = "canaryExample"
-defaultTargets = ["Canary"]
-
-# The same argument as the `Rpg` library in the root lakefile.toml.
-[[lean_lib]]
-name = "Canary"
-moreLeanArgs = ["-E", "hasSorry"]

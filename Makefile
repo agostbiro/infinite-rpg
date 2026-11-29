@@ -169,10 +169,13 @@ agree:
 # `sorry`. `make canary` fails unless `lake check` exits with code 1 and the message
 # "Axiom 'sorryAx' is not permitted". So it fails, for example, if the sandbox does not start, or if
 # Lake changes that message.
-# tests/ci-canary-example has one `example` proved by `sorry`, and the `-E hasSorry` argument of the
-# root lakefile.toml. `make canary` fails unless `lake check` rejects the example with the error
-# "declaration uses `sorry`". So it fails, for example, if a new version of Lean stops
-# `-E hasSorry` from working, or if the sandbox does not start.
+# Then `make canary` copies the root lakefile.toml, lake-manifest.json and lean-toolchain into a new
+# folder, with the two files of tests/ci-canary-example: `Rpg/Canary.lean` for the `Rpg` library and
+# `Main.lean` for the `rpg` game. Each has one `example` proved by `sorry`. `make canary` fails
+# unless `lake check` there exits with code 1 and gives the error "declaration uses `sorry`" for
+# both files. So it fails, for example, if the root lakefile.toml loses `-E hasSorry` for one of
+# the two targets, if a new version of Lean stops `-E hasSorry` from working, or if the sandbox
+# does not start.
 canary:
 	@out=$$(cd tests/ci-canary && lake check 2>&1); status=$$?; \
 	echo "$$out" | tail -n 4; \
@@ -182,12 +185,18 @@ canary:
 	  echo "error: lake check must reject tests/ci-canary with exit code 1 and name sorryAx (exit code $$status)"; \
 	  exit 1; \
 	fi
-	@out=$$(cd tests/ci-canary-example && lake check 2>&1); status=$$?; \
-	if [ $$status -eq 1 ] && echo "$$out" | grep -E '^error: Canary\.lean:[0-9]+:[0-9]+: declaration uses `sorry`'; then \
-	  echo "canary: the build rejected the sorry in an example, as it must"; \
+	@tmp=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
+	cp lakefile.toml lake-manifest.json lean-toolchain "$$tmp/" || exit 1; \
+	cp -R tests/ci-canary-example/. "$$tmp/" || exit 1; \
+	out=$$(cd "$$tmp" && lake check 2>&1); status=$$?; \
+	if [ $$status -eq 1 ] \
+	  && echo "$$out" | grep -E '^error: Rpg/Canary\.lean:[0-9]+:[0-9]+: declaration uses `sorry`' \
+	  && echo "$$out" | grep -E '^error: Main\.lean:[0-9]+:[0-9]+: declaration uses `sorry`'; then \
+	  echo "canary: the builds of Rpg and rpg rejected the sorry in an example, as they must"; \
 	else \
 	  echo "$$out"; \
-	  echo "error: lake check must reject tests/ci-canary-example with exit code 1 and the error 'declaration uses sorry' (exit code $$status)"; \
+	  echo "error: with the root lakefile.toml, lake check must exit with code 1 and give the error 'declaration uses sorry' for Rpg/Canary.lean and Main.lean (exit code $$status)"; \
 	  exit 1; \
 	fi
 
