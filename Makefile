@@ -1,4 +1,12 @@
-.PHONY: install run run-fake build check check-rules cheats validate certify compare-exit-laws comparator agree test-spatial test-browser
+.PHONY: install toolchain run run-fake build check check-rules cheats validate certify compare-exit-laws comparator agree test-spatial test-browser canary tests ci
+
+# In one run of make, run the targets one at a time, also with `make -j`. Two `lake` processes must
+# not run in one checkout at the same time. This line cannot stop two separate runs of make.
+.NOTPARALLEL:
+
+# With CDPATH set, `cd` prints the folder, and the recipes that read the output of `cd` would read
+# that path too. So the recipes run with no CDPATH.
+unexport CDPATH
 
 # The port of the game server: make run PORT=9000
 PORT ?= 8080
@@ -6,11 +14,45 @@ PORT ?= 8080
 # To play from the host of a VM (virtual machine), use the VM's address: make run HOST=10.211.55.6
 HOST ?= 127.0.0.1
 
-# Install the Lean toolchain named in lean-toolchain, then build the game and check every proof.
-install:
-	@command -v elan >/dev/null || (curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none)
-	elan toolchain install $$(cat lean-toolchain)
+# elan installs `elan`, `lean` and `lake` in $ELAN_HOME/bin, or in ~/.elan/bin when ELAN_HOME is
+# not set. It adds that folder to the PATH of new shells only, so add it here too: then
+# `make install` works in the shell that runs it. The folder goes at the end of PATH, so a `lake`
+# that is already on PATH comes first.
+export PATH := $(PATH):$(or $(ELAN_HOME),$(HOME)/.elan)/bin
+
+# The elan release that `make toolchain` installs, and the SHA-256 of its Linux downloads.
+ELAN_VERSION = v4.4.0
+ELAN_SHA256_x86_64 = 0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
+ELAN_SHA256_aarch64 = 45cde3006f82f98804c94cf2ca4949d117060a5f3cc8afa62f523759947ee21f
+
+# Install the Lean toolchain named in lean-toolchain, then check the proofs and build the game.
+install: toolchain
 	$(MAKE) check
+
+# Install elan, if it is not installed, and the Lean toolchain named in lean-toolchain, if it is not
+# installed. On Linux x86-64 and AArch64, this downloads the elan release $(ELAN_VERSION) and checks
+# its SHA-256. On other systems, it runs the installer script of that release, which downloads the
+# latest elan. An elan that is already installed is used as it is, at any version.
+toolchain:
+	@if ! command -v elan >/dev/null; then \
+	  tmp=$$(mktemp -d) || exit 1; \
+	  trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
+	  case "$$(uname -s)-$$(uname -m)" in \
+	    Linux-x86_64) arch=x86_64; sum=$(ELAN_SHA256_x86_64);; \
+	    Linux-aarch64) arch=aarch64; sum=$(ELAN_SHA256_aarch64);; \
+	    *) arch=;; \
+	  esac; \
+	  if [ -n "$$arch" ]; then \
+	    curl -sSfL -o "$$tmp/elan.tar.gz" https://github.com/leanprover/elan/releases/download/$(ELAN_VERSION)/elan-$$arch-unknown-linux-gnu.tar.gz && \
+	    echo "$$sum  $$tmp/elan.tar.gz" | sha256sum --check --quiet && \
+	    tar -xzf "$$tmp/elan.tar.gz" -C "$$tmp" && \
+	    "$$tmp/elan-init" -y --default-toolchain none; \
+	  else \
+	    curl -sSfL -o "$$tmp/elan-init.sh" https://raw.githubusercontent.com/leanprover/elan/$(ELAN_VERSION)/elan-init.sh && \
+	    sh "$$tmp/elan-init.sh" -y --default-toolchain none; \
+	  fi; \
+	fi
+	elan toolchain install $$(cat lean-toolchain)
 
 # Build, start the game server on $(HOST), and open the page in the browser. Ctrl-C stops it.
 # Set ANTHROPIC_API_KEY to let the Player ask the DM for an Adventure with a Wish, or for a rule
@@ -37,14 +79,26 @@ build:
 # `@[` and `attribute [` catch every attribute, such as `@[implemented_by]`.
 FORBIDDEN = \b(implemented_by|extern|unsafe|initialize|builtin_initialize|macro|macro_rules|syntax|elab|set_option)\b|@\[|attribute *\[
 
-# Fail if a DM file uses a forbidden word or changes the rules. Then build, and replay every proof
-# through the Lean kernel. The replay fails on `sorry` and on new axioms. The source checks come
-# first because they are fast, and the replay takes more than a minute.
+# Fail if a DM file uses a forbidden word or changes the rules. Then `lake check` builds the
+# default targets (the `Rpg` library and the `rpg` game) in the sandbox, and replays the
+# declarations that they export through the Lean kernel. Then it checks the axioms that each
+# declaration uses. `lake check` fails if a declaration uses `sorry` or an axiom other than
+# `propext`, `Quot.sound` and `Classical.choice`, also when the kernel accepts it. An `example` or a
+# `#guard` runs only when Lake builds its module. A module whose build Lake reuses does not run
+# them again. The source checks come first because they are fast, and the replay takes more than a
+# minute.
+# Lean does not export an `example`, so the replay cannot see a `sorry` in one. So lakefile.toml
+# gives Lean the argument `-E hasSorry` for the two default targets. Lean then reports the warning
+# "declaration uses `sorry`" as an error, and the build fails. Lake builds a module again when its
+# arguments change, so a build that was made without the argument cannot hide that error.
+# There is no plain `lake build` here. Lean code can run programs while it builds. A plain build
+# before `lake check` would run the project's code outside the sandbox, and `lake check` would
+# then reuse what that build wrote. `lake check`
+# also builds the game, so `make run` has nothing left to build.
 check:
 	@if grep -rnE '$(FORBIDDEN)' Rpg/Adventures; then \
 	  echo "error: a forbidden word is used above"; exit 1; fi
 	@$(MAKE) --no-print-directory check-rules
-	lake build
 	lake check
 
 # People own the rules files of each Adventure. A DM may not change them.
@@ -110,3 +164,59 @@ comparator:
 # minutes.
 agree:
 	lake exe agree
+
+# Show that the proof check can fail. tests/ci-canary is a small project with one theorem proved by
+# `sorry`. `make canary` fails unless `lake check` exits with code 1 and the message
+# "Axiom 'sorryAx' is not permitted". So it fails, for example, if the sandbox does not start, or if
+# Lake changes that message.
+# Then `make canary` copies the root lakefile.toml, lake-manifest.json and lean-toolchain into a new
+# folder, with the two files of tests/ci-canary-example: `Rpg/Canary.lean` for the `Rpg` library and
+# `Main.lean` for the `rpg` game. Each has one `example` proved by `sorry`. `make canary` fails
+# unless `lake check` there exits with code 1 and gives the error "declaration uses `sorry`" for
+# both files. So it fails, for example, if the root lakefile.toml loses `-E hasSorry` for one of
+# the two targets, if a new version of Lean stops `-E hasSorry` from working, or if the sandbox
+# does not start.
+canary:
+	@out=$$(cd tests/ci-canary && lake check 2>&1); status=$$?; \
+	echo "$$out" | tail -n 4; \
+	if [ $$status -eq 1 ] && echo "$$out" | grep -q "Axiom 'sorryAx' is not permitted"; then \
+	  echo "canary: lake check rejected the sorry, as it must"; \
+	else \
+	  echo "error: lake check must reject tests/ci-canary with exit code 1 and name sorryAx (exit code $$status)"; \
+	  exit 1; \
+	fi
+	@tmp=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf -- "$$tmp"' EXIT; trap 'exit 130' HUP INT TERM; \
+	cp lakefile.toml lake-manifest.json lean-toolchain "$$tmp/" || exit 1; \
+	mkdir "$$tmp/Rpg" || exit 1; \
+	cp tests/ci-canary-example/Main.lean "$$tmp/" || exit 1; \
+	cp tests/ci-canary-example/Rpg/Canary.lean "$$tmp/Rpg/" || exit 1; \
+	out=$$(cd "$$tmp" && lake check 2>&1); status=$$?; \
+	if [ $$status -eq 1 ] \
+	  && echo "$$out" | grep -E '^error: Rpg/Canary\.lean:[0-9]+:[0-9]+: declaration uses `sorry`' \
+	  && echo "$$out" | grep -E '^error: Main\.lean:[0-9]+:[0-9]+: declaration uses `sorry`'; then \
+	  echo "canary: the builds of Rpg and rpg rejected the sorry in an example, as they must"; \
+	else \
+	  echo "$$out"; \
+	  echo "error: with the root lakefile.toml, lake check must exit with code 1 and give the error 'declaration uses sorry' for Rpg/Canary.lean and Main.lean (exit code $$status)"; \
+	  exit 1; \
+	fi
+
+# The fast tests: the combat check, the exit laws against the old solver, the cheating Adventures
+# (a demo that prints the errors; the proofs that the spec rejects them are in
+# Rpg/Adventures/*/NegativeExamples.lean, which `lake check` checks), the balance check, the
+# live-change regressions, the 3D page, two server tests with recorded replies, and the tests of
+# the add-mechanic check script. They take about a minute after the build.
+tests: build
+	$(MAKE) --no-print-directory certify compare-exit-laws cheats validate test-spatial
+	lake exe change-check
+	python3 tests/live_change_unsatisfiable.py
+	python3 tests/live_change_applied.py
+	python3 .agents/skills/add-mechanic/scripts/test_check.py
+
+# The make targets that CI runs (.github/workflows/ci.yml), one target after the other. CI runs the
+# same targets in four parallel jobs, and a fifth job that passes only if all four pass. The
+# workflow also has steps that `make ci` does not have: it builds its own `bwrap`, fails if the
+# commit has a `.lake`, and lists the changes to the spec. `make ci` uses the `bwrap` on PATH, or
+# the one that COMPARATOR_BWRAP names, and it can reuse the `.lake` of your checkout.
+ci: install comparator canary tests agree
