@@ -1,0 +1,254 @@
+# CI: build and check the proofs in the sandbox, check the main theorems with Comparator, and run
+# the fast tests. Four jobs run in parallel, and a fifth job, `ci`, passes only if all four pass.
+# `make ci` runs the same make targets on your machine. The README section "Continuous integration"
+# says what a green run shows, and what it does not show.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Jobs may read the build cache, but only the `proofs` job may write to it. The `tests` and `agree`
+# jobs build and run the project outside the sandbox, so they must not save a build that `proofs`
+# restores. `canary` and `ci` do not use the cache.
+cache-mode: read
+
+# A new push to a pull request stops the older run of that pull request. Each run on main has a
+# group of its own, so GitHub does not cancel it when the next commit comes. The last commit of each
+# push to main that starts CI gets its check from scratch.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Build and check the proofs in the sandbox (`make install`, so this is also the path a judge
+  # runs), then check the main theorems with Comparator.
+  # On main, this job starts from no build: main is checked from scratch. On a pull request, it
+  # can restore a build of that pull request, of its base branch, or of main. The README says how
+  # GitHub picks one.
+  # Lake uses the sandbox for dependency resolution, the project build, the export and the kernel
+  # replay. This workflow, scripts/ci/ and the Make recipes run on the runner. No compiled program
+  # of the project runs in this job. After the checks pass, the job tries to save its build if the
+  # lookup did not return the exact key.
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    cache-mode: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request, the checkout is the merge commit. Its first parent is the base.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: List the changes to the spec files
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          files="Comparator/Statements.lean comparator.json"
+          if [ "$EVENT" = pull_request ]; then
+            # The base of the pull request. For a pull request on top of another one, this is the
+            # other branch, not main.
+            base=$(git rev-parse HEAD^1)
+            baseline="the base branch of this pull request, at $base"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            echo "CI did not compare the spec files, because this run has no earlier commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          # On a push of one commit, the checkout already has the earlier head (fetch-depth 2).
+          # Otherwise fetch it. This fetch has no credentials. It works only while the repository
+          # is public.
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$BEFORE"; then
+            base=$BEFORE
+            baseline="the earlier head of main, $base"
+          else
+            echo "::error title=No spec summary::Could not fetch $BEFORE, so the changes to the spec files are not listed."
+            exit 1
+          fi
+          diff=$(git diff "$base" HEAD -- $files)
+          size=$(printf '%s' "$diff" | wc -c)
+          # A two-dot comparison of the two exact commits, so the link shows the same changes later.
+          link="$REPO_URL/compare/$base..$SHA"
+          {
+            echo "## Changes to \`Comparator/Statements.lean\` and \`comparator.json\`"
+            echo
+            echo "Compared with $baseline. The checked commit is $SHA. Compare these commits on GitHub: $link"
+            echo
+            # On a pull request, $SHA is GitHub's merge commit, and a clone does not have it. So the
+            # command fetches both commits by SHA from this repository on GitHub before it compares
+            # them. A fork or a mirror may not have the merge commit. `:(top)` and `--no-relative`
+            # make Git read and show each path from the top of the repository, also when the
+            # command runs in a subfolder or the Git settings set `diff.relative`.
+            echo "GitHub does not show very large diffs. For the full diff of these two files, run: \`git fetch $REPO_URL $base $SHA && git diff --no-relative $base $SHA -- ':(top)Comparator/Statements.lean' ':(top)comparator.json'\`"
+            echo
+            echo "This summary lists only these two files. A change to a definition that a statement uses can change what the statement means. Such a change does not show here."
+            echo
+            if [ -z "$diff" ]; then
+              echo "Neither file changed."
+            else
+              echo "One or both of these files changed. A person must review the changes. The proofs show only that the code meets the statements."
+              echo
+              # An indented code block, so that no line of the diff can end it. GitHub limits a
+              # summary to 1 MiB, so show at most 200 kB.
+              printf '%s\n' "$diff" | head -c 200000 | sed 's/^/    /'
+              if [ "$size" -gt 200000 ]; then
+                echo
+                echo "The diff is longer than 200 kB, so it stops here. Use the git command above to see all of it."
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$diff" ]; then
+            echo "::warning title=The spec changed::A person must review the changes to $files (see the job summary)."
+          fi
+
+      - name: Check that the checkout has no build in it
+        run: |
+          if [ -e .lake ] || [ -L .lake ]; then
+            echo "::error title=.lake in the commit::The commit has a .lake file, folder or link. The proof check must start from no build, or from a build that CI saved."
+            exit 1
+          fi
+
+      - name: Build bubblewrap 0.12.0 and let it use user namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes meson ninja-build libcap-dev
+          bwrap_path=$(bash scripts/ci/install_bwrap.sh "$RUNNER_TEMP/bwrap")
+          echo "COMPARATOR_BWRAP=$bwrap_path" >> "$GITHUB_ENV"
+
+      # The key covers the Lean files of the build that this job saves: the `Rpg` library, the game
+      # (`Main.lean`) and `Comparator/`. The `tests` and `agree` jobs compute the same key.
+      - name: Compute the cache key
+        id: key
+        run: |
+          echo "prefix=lake-${{ hashFiles('lean-toolchain') }}-" >> "$GITHUB_OUTPUT"
+          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', 'Main.lean', 'Rpg/**/*.lean', 'Comparator/**/*.lean') }}" >> "$GITHUB_OUTPUT"
+
+      # On a pull request, restore a build. On a push to main and on a run by hand, only look up the
+      # key, so that the check starts from no build and the save step knows if the key is already
+      # taken. A run by hand thus gives a clean check of the branch or tag that it runs on. That
+      # branch or tag must have this workflow.
+      - name: Restore the build of this pull request, of its base branch, or of main
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+          lookup-only: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install Lean, then build and check the proofs in the sandbox (make install)
+        run: make install
+
+      - name: Check the main theorems against Comparator/Statements.lean (make comparator)
+        run: make comparator
+
+      - name: Save the sandboxed build
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake
+          key: ${{ steps.key.outputs.key }}
+
+  # Show that the proof check can fail: `lake check` must reject a `sorry` in a theorem, and a
+  # `sorry` in an `example` built with `-E hasSorry`.
+  canary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build bubblewrap 0.12.0 and let it use user namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes meson ninja-build libcap-dev
+          bwrap_path=$(bash scripts/ci/install_bwrap.sh "$RUNNER_TEMP/bwrap")
+          echo "COMPARATOR_BWRAP=$bwrap_path" >> "$GITHUB_ENV"
+
+      - name: Install Lean (make toolchain)
+        run: make toolchain
+
+      - name: Check that lake check rejects a sorry in a theorem and in an example (make canary)
+        run: make canary
+
+  # The fast tests. This job does not check proofs, so it trusts the build it restores.
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute the cache key
+        id: key
+        run: |
+          echo "prefix=lake-${{ hashFiles('lean-toolchain') }}-" >> "$GITHUB_OUTPUT"
+          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', 'Main.lean', 'Rpg/**/*.lean', 'Comparator/**/*.lean') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the latest build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+
+      - name: Install Lean (make toolchain)
+        run: make toolchain
+
+      - name: Build and run the fast tests (make tests)
+        run: make tests
+
+  # Compare the exact Fight model with the simulator. It is the slowest test, so it has its own job.
+  agree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compute the cache key
+        id: key
+        run: |
+          echo "prefix=lake-${{ hashFiles('lean-toolchain') }}-" >> "$GITHUB_OUTPUT"
+          echo "key=lake-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.toml', 'lake-manifest.json', 'Main.lean', 'Rpg/**/*.lean', 'Comparator/**/*.lean') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the latest build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+
+      - name: Install Lean (make toolchain)
+        run: make toolchain
+
+      - name: Compare the Fight model with the simulator (make agree)
+        run: make agree
+
+  # The one check to require in branch protection: it passes only if every job above passed.
+  ci:
+    if: always()
+    needs: [proofs, canary, tests, agree]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: none
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

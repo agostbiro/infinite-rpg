@@ -42,3 +42,8 @@ When the recorded Wish is back, these tests run again by themselves. Check that 
 - `tests/spatial.browser.spec.js` (`make test-browser`). It is skipped now. Change the Scene names in
   it to the names of the new Wish.
 - `make run-fake`: a Wish fails now with "no recorded reply".
+
+CI does not run the first two tests yet, because they skip without a recorded Wish. When the Wish is
+back, add them to CI: `tests/live_change_integration.py` in
+[#15](https://github.com/agostbiro/infinite-rpg/issues/15), and the browser test in
+[#16](https://github.com/agostbiro/infinite-rpg/issues/16).

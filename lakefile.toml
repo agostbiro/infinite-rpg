@@ -2,14 +2,18 @@ name = "rpg"
 defaultTargets = ["Rpg", "rpg"]
 
 # Build every module under Rpg/, so a new Adventure file is checked even if the game does not import it.
+# `-E hasSorry` makes the warning "declaration uses `sorry`" an error, so the build fails. This also
+# catches a `sorry` in an `example`, which `lake check` does not replay (see `make check`).
 [[lean_lib]]
 name = "Rpg"
 globs = ["Rpg.+"]
+moreLeanArgs = ["-E", "hasSorry"]
 
-# The game server. It serves the page in web/ on localhost.
+# The game server. It serves the page in web/ on localhost. It uses `-E hasSorry`, as `Rpg` does.
 [[lean_exe]]
 name = "rpg"
 root = "Main"
+moreLeanArgs = ["-E", "hasSorry"]
 
 # These programs are not default targets, so `lake check` does not load two `main` functions
 # at once. `lake exe <name>` builds each one when needed.
